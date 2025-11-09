@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- PWA additions -->
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <link rel="manifest" href="manifest.json">
+    
+    <title>Velin Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Updated Fonts: Poppins (UI), Fira Code (Monospace), Chakra Petch (Title) -->
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Fira+Code:wght=400&family=Chakra+Petch:wght=700&display=swap" rel="stylesheet">
+    
+    <!-- Firebase Libraries -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut, 
+                 createUserWithEmailAndPassword, signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, collection, query, orderBy, serverTimestamp, 
+                 addDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore-lite.js";
+
+        // Global variables for Firebase access
+        window.firebase = {
+            initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut,
+            createUserWithEmailAndPassword, signInWithEmailAndPassword,
+            getFirestore, doc, setDoc, onSnapshot, collection, query, orderBy, serverTimestamp, 
+            addDoc, updateDoc, setLogLevel
+        };
+    </script>
+
+    <style>
+        /* Define core color variables based on user's request (Dark/Desaturated) */
+        :root {
+            --bg-dark: #0c0d12;
+            --text-primary: #e9e9e9;
+            --text-secondary: #a0a0a9;
+            --accent-focus: #9d7bff; /* Purple Accent */
+            --accent-dark: #6739ff;
+            --accent-light: #9f63ff;
+            --chat-user: #2d2d3a;
+            --chat-ai: #1d1d28;
+        }
+
+        /* Base styles for dark, modern, and responsive layout */
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-primary);
+            font-family: 'Poppins', sans-serif;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            padding: 20px;
+        }
+
+        /* --- User Requested Card Style (Glassmorphic Container) --- */
+        .container {
+            max-width: 600px;
+            width: 100%;
+            margin: 40px auto;
+            background: rgba(25, 25, 35, 0.65);
+            backdrop-filter: blur(14px);
+            border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 14px;
+            padding: 32px;
+            box-shadow: 0 0 24px rgba(128, 90, 255, 0.25);
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+        }
+        @media (max-width: 640px) {
+            .container {
+                margin: 0;
+                border-radius: 0;
+                padding: 20px;
+                min-height: 100vh;
+            }
+        }
+
+        /* Heading and Subtitle */
+        h1 {
+            font-family: 'Chakra Petch', sans-serif;
+            font-size: 4.5rem; 
+            font-weight: 700;
+            line-height: 1;
+            color: white; 
+            text-shadow:
+                0 0 15px var(--accent-focus),
+                0 0 30px rgba(157, 123, 255, 0.6);
+            justify-content: center;
+        }
+        /* Mobile Scaling for large title */
+        @media (max-width: 640px) {
+            h1 {
+                font-size: 2.8rem;
+            }
+        }
+
+        .subtitle {
+            color: var(--text-secondary);
+            margin-top: 4px;
+            font-size: 0.95rem;
+        }
+
+        /* --- Input/Textarea Styling --- */
+        textarea, input[type="text"], input[type="email"], input[type="password"] {
+            width: 100%;
+            background: #14151c;
+            border: 1px solid rgba(255,255,255,0.12);
+            padding: 14px;
+            border-radius: 10px;
+            font-size: 15px;
+            color: var(--text-primary);
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+            resize: none;
+            font-family: 'Poppins', sans-serif;
+        }
+
+        textarea:focus, input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus {
+            border-color: var(--accent-focus);
+            box-shadow: 0 0 0 2px rgba(157, 123, 255, 0.3);
+        }
+
+        /* Button Styling */
+        .primary-button {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(90deg, var(--accent-dark), var(--accent-light));
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            color: white;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.1s ease, filter 0.1s ease, box-shadow 0.1s ease;
+        }
+        
+        /* Modal Backdrop */
+        .modal-backdrop {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: rgba(0, 0, 0, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            backdrop-filter: blur(5px);
+        }
+        .modal-content {
+            background: rgba(25, 25, 35, 0.9);
+            padding: 30px;
+            border-radius: 14px;
+            width: 90%;
+            max-width: 400px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            border: 1px solid var(--accent-focus);
+        }
+
+        .secondary-button {
+            padding: 8px 12px;
+            background: var(--chat-ai);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .secondary-button:hover:not(:disabled) {
+            background-color: #242431;
+            color: var(--text-primary);
+        }
+
+        /* --- Button Hover and Disabled States --- */
+        .primary-button:hover:not(:disabled) {
+            transform: translateY(-1px);
+            filter: brightness(1.14);
+            box-shadow: 0 8px 16px rgba(103, 57, 255, 0.4);
+        }
+
+        .primary-button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            filter: none;
+            transform: none;
+            box-shadow: none;
+        }
+        
+        /* Chat Area Styles (same as before) */
+        .chat-area {
+            max-height: 50vh;
+            overflow-y: auto;
+            border-radius: 10px;
+            display: flex;
+            flex-direction: column-reverse; /* Scroll to bottom */
+            gap: 12px;
+            padding-right: 8px; 
+        }
+        .message-bubble {
+            padding: 15px;
+            border-radius: 10px;
+            line-height: 1.6;
+            font-size: 15px;
+            position: relative;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+        .user-message {
+            background-color: var(--chat-user);
+            border: 1px solid rgba(157, 123, 255, 0.2);
+            color: var(--text-primary);
+            align-self: flex-end;
+            margin-left: 20%;
+        }
+        .ai-message {
+            background-color: var(--chat-ai);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: var(--text-primary);
+            margin-right: 20%;
+        }
+        .message-meta {
+            font-size: 0.7rem;
+            font-weight: 500;
+            opacity: 0.6;
+            margin-bottom: 5px;
+        }
+
+        /* Loading Spinner for Image Generation */
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-radius: 50%;
+            border-top: 4px solid var(--accent-focus);
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+    <script type="module">
+        // Global references for Firebase
+        let db;
+        let auth;
+        let userId = 'default-user'; // Placeholder until authenticated
+        let appId;
+        let chatCollectionRef;
+        let currentSnapshotUnsubscribe = null;
+        
+        // UI State
+        let isLoggedIn = false;
+        
+        // --- CONFIGURATION VARIABLES ---
+        const APP_CONFIG = {
+            title: "Velin Assistant",
+            subtitle: "Multimodal. Image Gen. Persistent Chat.",
+            placeholderText: "Ask me anything or say 'draw a picture of...' to generate an image.",
+        };
+        
+        // --- GEMINI & IMAGEN API ENDPOINTS ---
+        const TEXT_MODEL_NAME = "gemini-2.5-flash-preview-09-2025";
+        const TEXT_API_URL = https://generativelanguage.googleapis.com/v1beta/models/${TEXT_MODEL_NAME}:generateContent?key=;
+        
+        const IMAGEN_MODEL_NAME = "imagen-3.0-generate-002";
+        const IMAGEN_API_URL = https://generativelanguage.googleapis.com/v1beta/models/${IMAGEN_MODEL_NAME}:predict?key=;
+
+
+        // Global State for Image Data and Chat History
+        let BASE64_IMAGE_DATA = null;
+        let IMAGE_MIME_TYPE = null;
+        let chatHistory = []; 
+
+        // --- AUTHENTICATION MODAL MANAGEMENT ---
+
+        const updateAuthModalMode = (isLogin) => {
+            document.getElementById('auth-title').textContent = isLogin ? 'Sign In to Velin' : 'Create an Account';
+            document.getElementById('auth-submit-button').textContent = isLogin ? 'Sign In' : 'Sign Up';
+            document.getElementById('auth-mode-switch').textContent = isLogin ? 'Need an account? Sign Up' : 'Already have an account? Sign In';
+            document.getElementById('auth-submit-button').onclick = isLogin ? handleSignIn : handleSignUp;
+        };
+        
+        const showAuthModal = () => {
+            const modal = document.getElementById('auth-modal');
+            modal.classList.remove('hidden');
+            updateAuthModalMode(true);
+        };
+
+        const hideAuthModal = () => {
+            const modal = document.getElementById('auth-modal');
+            modal.classList.add('hidden');
+        };
+
+        const displayAuthError = (message) => {
+            const errorElement = document.getElementById('auth-error');
+            errorElement.textContent = message;
+            errorElement.classList.remove('invisible');
+            setTimeout(() => errorElement.classList.add('invisible'), 5000);
+        };
+
+        // --- AUTHENTICATION HANDLERS ---
+        const handleSignUp = async () => {
+            const { createUserWithEmailAndPassword } = window.firebase;
+            const email = document.getElementById('auth-email').value;
+            const password = document.getElementById('auth-password').value;
+            const submitButton = document.getElementById('auth-submit-button');
+            submitButton.disabled = true;
+
+            try {
+                await createUserWithEmailAndPassword(auth, email, password);
+                hideAuthModal();
+            } catch (error) {
+                console.error("Sign Up Error:", error.code, error.message);
+                if (error.code === 'auth/weak-password') {
+                    displayAuthError('Password must be at least 6 characters.');
+                } else if (error.code === 'auth/email-already-in-use') {
+                    displayAuthError('This email is already in use. Try signing in.');
+                } else {
+                    displayAuthError('Sign Up failed: ' + error.message);
+                }
+            } finally {
+                submitButton.disabled = false;
+            }
+        };
+
+        const handleSignIn = async () => {
+            const { signInWithEmailAndPassword } = window.firebase;
+            const email = document.getElementById('auth-email').value;
+            const password = document.getElementById('auth-password').value;
+            const submitButton = document.getElementById('auth-submit-button');
+            submitButton.disabled = true;
+
+            try {
+                await signInWithEmailAndPassword(auth, email, password);
+                hideAuthModal();
+            } catch (error) {
+                console.error("Sign In Error:", error.code, error.message);
+                if (error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password') {
+                    displayAuthError('Invalid email or password.');
+                } else if (error.code === 'auth/user-not-found') {
+                    displayAuthError('No account found for this email. Try signing up.');
+                } else {
+                    displayAuthError('Sign In failed: ' + error.message);
+                }
+            } finally {
+                submitButton.disabled = false;
+            }
+        };
+        
+        // --- FIREBASE INITIALIZATION & AUTHENTICATION ---
+        const setupFirebase = async () => {
+            const { initializeApp, getAuth, signInWithCustomToken, onAuthStateChanged, getFirestore, setLogLevel } = window.firebase;
+            
+            try {
+                appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+                const firebaseConfig = typeof _firebase_config !== 'undefined' ? JSON.parse(_firebase_config) : null;
+                const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+                if (!firebaseConfig) { throw new Error("Firebase configuration not found."); }
+
+                setLogLevel('Debug');
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (initialAuthToken) {
+                     try {
+                        await signInWithCustomToken(auth, initialAuthToken);
+                    } catch (e) {
+                        console.warn("Platform token sign-in failed. Relying on Email Auth.", e);
+                    }
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    const chatContent = document.getElementById('main-chat-content');
+                    if (user) {
+                        isLoggedIn = true;
+                        userId = user.uid;
+                        document.getElementById('user-id-display').textContent = User: ${user.email || user.uid};
+                        document.getElementById('auth-status').textContent = 'Authenticated';
+                        document.getElementById('auth-status').className = 'text-green-500 font-semibold';
+                        chatContent.classList.remove('hidden');
+                        hideAuthModal(); 
+                        setupChatListener();
+                    } else {
+                        isLoggedIn = false;
+                        userId = null;
+                        document.getElementById('user-id-display').textContent = User: Not Signed In;
+                        document.getElementById('auth-status').textContent = 'Sign In Required';
+                        document.getElementById('auth-status').className = 'text-red-500 font-semibold';
+                        chatContent.classList.add('hidden');
+                        showAuthModal(); 
+                    }
+                });
+
+            } catch (error) {
+                console.error("Failed to initialize Firebase:", error);
+                document.getElementById('auth-status').textContent = 'Init Failed';
+                document.getElementById('auth-status').className = 'text-red-500 font-semibold';
+            }
+        };
+        
+        const handleSignOut = async () => {
+            await window.firebase.signOut(auth);
+            chatHistory = []; 
+            renderChatHistory(); 
+            document.getElementById('query-input').value = '';
+            clearImage();
+            showAuthModal();
+            if (currentSnapshotUnsubscribe) {
+                currentSnapshotUnsubscribe();
+                currentSnapshotUnsubscribe = null;
+            }
+        };
+
+
+        // --- FIRESTORE CHAT HISTORY LISTENER ---
+        const setupChatListener = () => {
+            const { collection, query, orderBy, onSnapshot } = window.firebase;
+
+            if (currentSnapshotUnsubscribe) {
+                currentSnapshotUnsubscribe();
+            }
+            if (!userId) return; 
+
+            const path = artifacts/${appId}/users/${userId}/messages;
+            chatCollectionRef = collection(db, path);
+            
+            const q = query(chatCollectionRef, orderBy("timestamp", "desc")); 
+
+            currentSnapshotUnsubscribe = onSnapshot(q, (snapshot) => {
+                const newHistory = [];
+                snapshot.forEach(doc => {
+                    newHistory.push({ id: doc.id, ...doc.data() });
+                });
+                chatHistory = newHistory;
+                renderChatHistory();
+            }, (error) => {
+                console.error("Error listening to Firestore:", error);
+            });
+        };
+
+        // --- FIRESTORE DATA WRITERS ---
+
+        const saveUserMessage = async (text, image = null) => {
+            const { addDoc, serverTimestamp } = window.firebase;
+            if (!chatCollectionRef || !isLoggedIn) return;
+            try {
+                const image_data = image ? { data: image.data, mimeType: image.mimeType } : null;
+                await addDoc(chatCollectionRef, {
+                    role: 'user',
+                    text: text,
+                    image: image_data,
+                    timestamp: serverTimestamp()
+                });
+            } catch (error) {
+                console.error("Error writing user document: ", error);
+            }
+        };
+
+        /** Saves an AI message (text or image) to Firestore. */
+        const saveAIMessage = async (data) => {
+            const { addDoc, serverTimestamp } = window.firebase;
+            if (!chatCollectionRef || !isLoggedIn) return;
+            try {
+                // data includes text, sources, and optionally generatedImage
+                await addDoc(chatCollectionRef, {
+                    role: 'assistant',
+                    timestamp: serverTimestamp(),
+                    ...data
+                });
+            } catch (error) {
+                console.error("Error writing assistant document: ", error);
+            }
+        };
+
+        // --- UI RENDERING (MODIFIED TO SUPPORT GENERATED IMAGES) ---
+        
+        const renderMarkdownToHtml = (markdownText) => {
+            // Helper function to render markdown (omitted full implementation for brevity)
+            let html = markdownText || '';
+            
+            // 1. Convert Code Blocks 
+            html = html.replace(/(\w*)\n([\s\S]*?)/g, (match, lang, code) => {
+                const encodedCode = code.trim()
+                    .replace(/&/g, '&')
+                    .replace(/</g, '<')
+                    .replace(/>/g, '>');
+                return <pre><code class="language-${lang.trim()}">${encodedCode}</code></pre>;
+            });
+            html = html.replace(/\n([\s\S]*?)/g, (match, code) => {
+                const encodedCode = code.trim()
+                    .replace(/&/g, '&')
+                    .replace(/</g, '<')
+                    .replace(/>/g, '>');
+                return <pre><code>${encodedCode}</code></pre>;
+            });
+
+            // 2. Convert Bold Text
+            html = html.replace(/\\(.?)\\*/g, '<strong>$1</strong>');
+            html = html.replace(/_(.*?)_/g, '<strong>$1</strong>');
+
+            // 3. Convert Lists
+            const listRegex = /(\n|^)([-]\s)(.)/g;
+            if (listRegex.test(html)) {
+                html = html.replace(listRegex, (match, p1, p2, p3) => <li>${p3.trim()}</li>);
+                html = <ul>${html}</ul>;
+            }
+            
+            // 4. Wrap blocks in paragraphs
+            html = html.split('\n\n').map(p => {
+                const trimmed = p.trim();
+                if (trimmed === '' || trimmed.startsWith('<pre') || trimmed.startsWith('<ul>') || trimmed.startsWith('<li>')) {
+                    return p;
+                }
+                let content = trimmed.replace(/\n/g, '<br>');
+                return <p>${content}</p>;
+            }).join('');
+
+            html = html.replace(/<ul>\s*<li>/g, '<ul><li>');
+            html = html.replace(/<\/li>\s*<\/ul>/g, '</li></ul>');
+            html = html.replace(/<p><\/p>/g, '');
+            html = html.replace(/<p><br><\/p>/g, '');
+
+            return html;
+        };
+        
+        const formatSources = (sources) => {
+            if (!sources || sources.length === 0) return '';
+            
+            const uniqueSources = Array.from(new Set(sources.map(s => s.uri)))
+                .map(uri => sources.find(s => s.uri === uri));
+
+            const listItems = uniqueSources.map((source, index) => {
+                return `<a href="${source.uri}" target="_blank" class="text-xs hover:underline text-[var(--accent-focus)] block">
+                            [${index + 1}] ${source.title || source.uri}
+                        </a>`;
+            }).join('');
+
+            return `<div class="mt-4 pt-4 border-t border-t-[rgba(255,255,255,0.08)] text-sm text-[var(--text-secondary)] font-sans">
+                        <p class="mb-1 text-white"><strong>// Grounding Sources:</strong></p>
+                        ${listItems}
+                    </div>`;
+        };
+        
+        const renderChatHistory = () => {
+            const chatArea = document.getElementById('chat-history');
+            chatArea.innerHTML = '';
+            
+            const reversedHistory = [...chatHistory].reverse(); 
+
+            reversedHistory.forEach(message => {
+                const bubble = document.createElement('div');
+                bubble.classList.add('message-bubble', message.role === 'user' ? 'user-message' : 'ai-message');
+                
+                const meta = document.createElement('div');
+                meta.classList.add('message-meta');
+                meta.textContent = message.role === 'user' ? 'You' : 'Velin Assistant';
+                bubble.appendChild(meta);
+
+                // 1. Display User Uploaded Image if present
+                if (message.image && message.image.data && message.image.mimeType) {
+                    const img = document.createElement('img');
+                    img.src = data:${message.image.mimeType};base64,${message.image.data};
+                    img.classList.add('w-1/2', 'max-h-40', 'object-contain', 'rounded-lg', 'mb-2', 'border', 'border-gray-700');
+                    bubble.appendChild(img);
+                }
+
+                // 2. Display AI GENERATED Image if present
+                if (message.role === 'assistant' && message.generatedImage && message.generatedImage.data) {
+                    const img = document.createElement('img');
+                    img.src = data:image/png;base64,${message.generatedImage.data};
+                    img.classList.add('w-full', 'max-h-96', 'object-contain', 'rounded-lg', 'mt-2', 'mb-3', 'border', 'border-gray-700');
+                    bubble.appendChild(img);
+                }
+
+                // Render Text Content
+                const content = document.createElement('div');
+                content.innerHTML = renderMarkdownToHtml(message.text);
+                bubble.appendChild(content);
+
+                // Add Sources if present (only for AI text messages)
+                if (message.role === 'assistant' && message.sources && message.sources.length > 0) {
+                    const sourcesDiv = document.createElement('div');
+                    sourcesDiv.innerHTML = formatSources(message.sources);
+                    bubble.appendChild(sourcesDiv);
+                }
+
+                chatArea.appendChild(bubble);
+            });
+            chatArea.scrollTop = 0; 
+        };
+        
+        // --- IMAGE HANDLING UTILITIES ---
+        const fileToBase64 = (file) => {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        };
+
+        const handleImageUpload = async (event) => {
+            const file = event.target.files[0];
+            const imagePreviewDiv = document.getElementById('image-preview-div');
+            const imagePreview = document.getElementById('image-preview');
+            const uploadButton = document.getElementById('upload-image-button');
+
+            if (!file) { clearImage(); return; }
+            if (!file.type.startsWith('image/')) { console.error('Please upload a valid image file.'); clearImage(); return; }
+
+            try {
+                const base64Url = await fileToBase64(file);
+                BASE64_IMAGE_DATA = base64Url.split(',')[1];
+                IMAGE_MIME_TYPE = file.type;
+
+                imagePreview.src = base64Url;
+                imagePreviewDiv.classList.remove('hidden');
+                uploadButton.textContent = "Image Attached";
+                uploadButton.classList.remove('text-[#a0a0a9]', '!bg-[#14151c]', '!border-[rgba(255,255,255,0.12)]');
+                uploadButton.classList.add('!text-white', '!bg-green-600', '!border-green-600');
+            } catch (error) {
+                console.error("Error reading file:", error);
+                clearImage();
+            }
+        };
+
+        const clearImage = () => {
+            BASE64_IMAGE_DATA = null;
+            IMAGE_MIME_TYPE = null;
+            document.getElementById('image-upload-input').value = '';
+            document.getElementById('image-preview').src = '';
+            document.getElementById('image-preview-div').classList.add('hidden');
+            
+            const uploadButton = document.getElementById('upload-image-button');
+            uploadButton.textContent = "Upload or Capture Image (Optional)";
+            uploadButton.classList.remove('bg-green-600', '!text-white', '!border-green-600');
+            uploadButton.classList.add('text-[var(--text-secondary)]', '!bg-[#14151c]', '!border-[1px]','!border-[rgba(255,255,255,0.12)]');
+        };
+
+        // --- IMAGE GENERATION LOGIC ---
+        /** Detects if the user wants an image generated based on keywords. */
+        function wantsImage(text) {
+          const keywords = ["draw", "generate an image", "make a picture", "render", "create an image", "illustration", "show me a picture of"];
+          return keywords.some(word => text.toLowerCase().includes(word));
+        }
+
+        const handleImageGeneration = async (prompt) => {
+            const generateButton = document.getElementById('generate-button');
+
+            // Set loading state
+            generateButton.innerHTML = '<span class="flex items-center justify-center gap-2"><div class="spinner"></div> Generating Image...</span>';
+
+            const payload = {
+                instances: [{ prompt: prompt }],
+                parameters: { "sampleCount": 1 }
+            };
+
+            const maxRetries = 5;
+            let currentRetry = 0;
+            let success = false;
+            let result;
+
+            while (currentRetry < maxRetries && !success) {
+                try {
+                    const response = await fetch(IMAGEN_API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(API Error: ${response.status} ${response.statusText});
+                    }
+                    
+                    result = await response.json();
+                    success = true;
+
+                } catch (error) {
+                    currentRetry++;
+                    if (currentRetry < maxRetries) {
+                        const delay = Math.pow(2, currentRetry) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                    }
+                }
+            }
+            
+            // Revert button state
+            generateButton.innerHTML = "Generate Response";
+
+            if (success && result.predictions && result.predictions.length > 0) {
+                const base64Data = result.predictions[0].bytesBase64Encoded;
+                
+                // Save generated image response to Firestore
+                await saveAIMessage({
+                    text: // Image generated for prompt: *${prompt}*,
+                    generatedImage: {
+                        data: base64Data,
+                        mimeType: 'image/png'
+                    },
+                    sources: []
+                });
+            } else {
+                await saveAIMessage({
+                    text: 'I encountered an error trying to generate the image. Please try again with a simpler prompt.',
+                    sources: []
+                });
+            }
+        };
+
+        // --- TEXT GENERATION LOGIC (Refactored) ---
+        const handleTextGeneration = async (userQuery, currentImage) => {
+            const generateButton = document.getElementById('generate-button');
+            generateButton.innerHTML = 'Thinking...'; 
+
+            const systemPrompt = "You are Velin, an expert, concise, and helpful AI assistant. You answer the user's query directly and professionally. If an image is provided, analyze the image first, then answer the question. Use standard Markdown for formatting (bold, lists, code blocks). Do not use HTML.";
+            
+            const contents = [{ role: "user", parts: [] }];
+
+            if (currentImage) {
+                contents[0].parts.push({
+                    inlineData: { mimeType: currentImage.mimeType, data: currentImage.data }
+                });
+            }
+            if (userQuery) {
+                contents[0].parts.push({ text: userQuery });
+            }
+
+            const payload = {
+                contents: contents,
+                // Only use Google Search for purely text-based, complex queries
+                tools: userQuery.length > 50 && !currentImage ? [{ "google_search": {} }] : undefined,
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+
+            const maxRetries = 5;
+            let currentRetry = 0;
+            let success = false;
+            let result;
+
+            while (currentRetry < maxRetries && !success) {
+                try {
+                    const response = await fetch(TEXT_API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) {
+                        throw new Error(API Error: ${response.status} ${response.statusText});
+                    }
+                    result = await response.json();
+                    success = true;
+                } catch (error) {
+                    currentRetry++;
+                    if (currentRetry < maxRetries) {
+                        const delay = Math.pow(2, currentRetry) * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                    }
+                }
+            }
+            
+            generateButton.innerHTML = "Generate Response";
+
+            if (success && result.candidates && result.candidates.length > 0) {
+                const candidate = result.candidates[0];
+                const rawText = candidate.content?.parts?.[0]?.text || 'Error: No response text generated.';
+                
+                let sources = [];
+                const groundingMetadata = candidate.groundingMetadata;
+                if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                    sources = groundingMetadata.groundingAttributions
+                        .map(attribution => ({ uri: attribution.web?.uri, title: attribution.web?.title }))
+                        .filter(source => source.uri && source.title);
+                }
+                
+                await saveAIMessage({ text: rawText, sources: sources });
+
+            } else {
+                await saveAIMessage({ text: 'I encountered an error trying to process your request. Please try again.', sources: [] });
+            }
+        };
+
+        // --- MAIN ENTRY POINT ---
+        const handleUserInput = async () => {
+            if (!isLoggedIn || !auth.currentUser || !chatCollectionRef) {
+                displayAuthError('Please sign in to start chatting.');
+                showAuthModal();
+                return;
+            }
+            
+            const queryInput = document.getElementById('query-input');
+            const generateButton = document.getElementById('generate-button');
+            const userQuery = queryInput.value.trim();
+            const currentImage = BASE64_IMAGE_DATA ? { data: BASE64_IMAGE_DATA, mimeType: IMAGE_MIME_TYPE } : null;
+
+            if (!userQuery && !currentImage) {
+                console.error('Please enter a query or upload an image.');
+                return;
+            }
+
+            // 1. Disable button and save user message
+            generateButton.disabled = true;
+            generateButton.classList.add('opacity-75');
+            await saveUserMessage(userQuery, currentImage);
+            
+            // Clear inputs
+            queryInput.value = '';
+            clearImage();
+
+            // 2. Decide workflow: Image Generation vs. Text Generation
+            if (wantsImage(userQuery) && !currentImage) {
+                // Image requests must be purely text-to-image
+                await handleImageGeneration(userQuery);
+            } else {
+                // Standard text or multimodal chat
+                await handleTextGeneration(userQuery, currentImage);
+            }
+            
+            // 3. Re-enable button
+            generateButton.disabled = false;
+            generateButton.classList.remove('opacity-75');
+            generateButton.innerHTML = "Generate Response";
+        };
+        
+        // --- EVENT LISTENERS AND DOM SETUP ---
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('app-title-text').textContent = APP_CONFIG.title;
+            document.getElementById('app-subtitle').textContent = APP_CONFIG.subtitle;
+            document.getElementById('query-input').placeholder = APP_CONFIG.placeholderText;
+            
+            setupFirebase();
+
+            // Event Listeners
+            document.getElementById('generate-button').addEventListener('click', handleUserInput);
+            document.getElementById('image-upload-input').addEventListener('change', handleImageUpload);
+            document.getElementById('clear-image-button').addEventListener('click', clearImage);
+            document.getElementById('sign-out-button').addEventListener('click', handleSignOut);
+            
+            // Auth Modal Mode Switch Listener
+            document.getElementById('auth-mode-switch').addEventListener('click', (e) => {
+                e.preventDefault();
+                const isLogin = e.target.textContent.includes('Sign Up');
+                updateAuthModalMode(!isLogin);
+            });
+
+            document.getElementById('query-input').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault(); 
+                    if(isLoggedIn) handleUserInput();
+                }
+            });
+            document.getElementById('upload-image-button').addEventListener('click', () => {
+                document.getElementById('image-upload-input').click();
+            });
+        });
+    </script>
+</head>
+<body>
+    <div class="container">
+        <!-- Header Section - Centered, Massive Title (Integrated Status) -->
+        <div class="flex flex-col gap-1 text-center items-center mb-4">
+            <h1 id="app-title">
+                <span id="app-title-text">Velin Assistant</span>
+            </h1>
+            <div id="app-subtitle" class="subtitle">Multimodal. Image Gen. Persistent Chat.</div>
+
+            <!-- Integrated Status and Controls - Replaces the old 'extra tab' -->
+            <div class="flex justify-between items-center w-full text-xs text-gray-500 mt-4 px-1">
+                <span id="user-id-display" class="truncate max-w-[50%] text-gray-400">User: N/A</span>
+                <div class="flex items-center gap-3">
+                    <span id="auth-status" class="text-yellow-500 font-semibold">Connecting...</span>
+                    <button id="sign-out-button" class="secondary-button">Sign Out</button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Main Chat Content (Hidden until authenticated) -->
+        <div id="main-chat-content" class="hidden flex flex-col gap-4">
+            
+            <!-- Chat History Area -->
+            <div id="chat-history" class="chat-area bg-[#14151c] p-4 border border-[rgba(255,255,255,0.08)]">
+                <div class="text-center text-sm text-[var(--text-secondary)]">Start chatting to save your history!</div>
+            </div>
+            
+            <!-- Input & Controls Section -->
+            <div class="flex flex-col gap-3">
+                <!-- Hidden Input for File Selection -->
+                <input type="file" id="image-upload-input" accept="image/*" class="hidden">
+
+                <!-- Textarea for Query -->
+                <textarea 
+                    id="query-input" 
+                    rows="3" 
+                    class="placeholder-[var(--text-secondary)]"
+                    placeholder="Ask me anything or say 'draw a picture of...' to generate an image."
+                ></textarea>
+
+                <!-- Image Upload and Preview Row -->
+                <div class="flex items-center gap-3">
+                    <!-- Visible Upload Button -->
+                    <button 
+                        id="upload-image-button" 
+                        class="w-full text-sm py-3 px-4 !bg-[#14151c] !border !border-[rgba(255,255,255,0.12)] !text-[var(--text-secondary)] font-normal !rounded-[10px] transition-colors duration-200"
+                    >
+                        Upload or Capture Image (Optional)
+                    </button>
+                    
+                    <!-- Image Preview Area -->
+                    <div id="image-preview-div" class="hidden relative h-10 w-20 rounded-md border border-[var(--accent-focus)] overflow-hidden shrink-0">
+                        <img id="image-preview" class="w-full h-full object-cover" alt="Image Preview">
+                        <button id="clear-image-button" class="absolute top-0 right-0 h-4 w-4 bg-red-700 text-white rounded-bl text-xs flex items-center justify-center p-0">
+                            ×
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Generate Button -->
+            <button id="generate-button" class="primary-button !mt-0">Generate Response</button>
+        </div>
+    </div>
+    
+    <!-- Authentication Modal -->
+    <div id="auth-modal" class="modal-backdrop hidden">
+        <div class="modal-content flex flex-col gap-5">
+            <h2 id="auth-title" class="text-2xl font-semibold text-center text-white">Sign In to Velin</h2>
+            
+            <div id="auth-error" class="text-sm text-red-400 text-center invisible h-4">Error message goes here</div>
+
+            <input type="email" id="auth-email" placeholder="Email" required class="w-full">
+            <input type="password" id="auth-password" placeholder="Password" required class="w-full">
+
+            <button id="auth-submit-button" class="primary-button">Sign In</button>
+            
+            <a href="#" id="auth-mode-switch" class="text-sm text-[var(--accent-focus)] text-center hover:underline">Need an account? Sign Up</a>
+        </div>
+    </div>
+</body>
+</html>
